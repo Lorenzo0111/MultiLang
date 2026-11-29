@@ -27,8 +27,10 @@ package me.lorenzo0111.multilang.commands;
 import me.lorenzo0111.multilang.MultiLangPlugin;
 import me.lorenzo0111.pluginslib.audience.User;
 import me.lorenzo0111.pluginslib.command.ICommand;
+import me.lorenzo0111.pluginslib.command.annotations.Permission;
 import org.bukkit.ChatColor;
 import org.bukkit.command.CommandSender;
+import org.jetbrains.annotations.Nullable;
 
 public abstract class SubCommand extends me.lorenzo0111.pluginslib.command.SubCommand {
     private final ICommand<MultiLangPlugin> command;
@@ -52,6 +54,28 @@ public abstract class SubCommand extends me.lorenzo0111.pluginslib.command.SubCo
     }
 
     public abstract String getDescription();
+
+    @Override
+    public void perform(User<?> user, String[] args) {
+        CommandSender sender = (CommandSender) user.player();
+        Permission permission = this.getPermission();
+
+        if (permission != null && !sender.hasPermission(permission.value())) {
+            sender.sendMessage(ChatColor.translateAlternateColorCodes('&', permission.msg()));
+            return;
+        }
+
+        super.perform(user, args);
+    }
+
+    // The library only checks the method with the User parameter, but subcommands override the one with the CommandSender
+    private @Nullable Permission getPermission() {
+        try {
+            return this.getClass().getMethod("handleSubcommand", CommandSender.class, String[].class).getAnnotation(Permission.class);
+        } catch (NoSuchMethodException e) {
+            throw new IllegalStateException("Unable to check for Permission annotation.", e);
+        }
+    }
 
     @Override
     public void handleSubcommand(User<?> user, String[] strings) {

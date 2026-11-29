@@ -61,7 +61,7 @@ public final class RegexChecker {
                 localized = "&cTranslation not found";
             }
 
-            matcher.appendReplacement(buffer, ChatColor.translateAlternateColorCodes('&', localized));
+            matcher.appendReplacement(buffer, Matcher.quoteReplacement(ChatColor.translateAlternateColorCodes('&', localized)));
         }
 
         return matcher.appendTail(buffer).toString();

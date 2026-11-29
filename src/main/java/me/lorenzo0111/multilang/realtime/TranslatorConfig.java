@@ -15,13 +15,15 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.regex.Pattern;
 
 public class TranslatorConfig {
     private final Map<String, ITranslator> translators = new HashMap<>();
     private final List<Pattern> patterns = new ArrayList<>();
-    private Map<String, LocalizedString> cache = new HashMap<>();
+    private final Map<String, LocalizedString> cache = new ConcurrentHashMap<>();
+    private volatile boolean cacheLoaded = false;
     private boolean isEnabled = false;
     private boolean canRegister = false;
     private boolean useCache = false;
@@ -99,16 +101,9 @@ public class TranslatorConfig {
         if (useCache && string != null) {
             String newText = ChatColor.stripColor(text);
 
-            if (cache.containsKey(newText)) {
-                LocalizedString str = cache.get(newText);
-                str.getLocales().put(locale, string);
-                cache.remove(newText);
-                cache.put(newText, str);
-            }
-
-            Map<Locale, String> map = new HashMap<>();
-            map.put(locale, string);
-            cache.put(newText, new LocalizedString("temp", newText, map));
+            cache.computeIfAbsent(newText, (key) -> new LocalizedString("temp", key, new ConcurrentHashMap<>()))
+                    .getLocales()
+                    .put(locale, string);
         }
 
         return string;
@@ -156,19 +151,46 @@ public class TranslatorConfig {
                 return;
             }
 
-            this.cache = data;
+            // Keep the translations that have been requested before the cache was loaded
+            data.forEach((text, saved) -> this.cache.merge(text, saved, (current, loaded) -> {
+                loaded.getLocales().forEach(current.getLocales()::putIfAbsent);
+                return current;
+            }));
+            this.cacheLoaded = true;
         });
     }
 
+    public boolean isCacheLoaded() {
+        return cacheLoaded;
+    }
+
+    /**
+     * Keep the cache of the previous configuration when the plugin is reloaded
+     */
+    public void copyCache(@NotNull TranslatorConfig previous) {
+        this.cache.putAll(previous.cache);
+        this.cacheLoaded = previous.cacheLoaded;
+    }
+
     public void saveCache(@NotNull DatabaseManager database) {
+        if (!canSaveCache()) return;
+
         database.updateCacheTable(cache);
     }
 
     public void saveCacheSync(@NotNull DatabaseManager database) {
+        if (!canSaveCache()) return;
+
         database.updateCacheTableSync(cache);
     }
 
+    // Saving replaces the whole table, so it would delete the translations that have not been loaded
+    private boolean canSaveCache() {
+        return useCache && cacheLoaded;
+    }
+
     public void clearCache(@NotNull DatabaseManager database) {
+        this.cache.clear();
         database.getCacheTable().clear();
     }
 }

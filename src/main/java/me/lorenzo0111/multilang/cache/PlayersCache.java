@@ -35,6 +35,7 @@ import org.bukkit.entity.Player;
 import java.io.File;
 import java.io.FileWriter;
 import java.io.IOException;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
@@ -93,13 +94,13 @@ public class PlayersCache implements Cache<UUID, LocalizedPlayer> {
         CompletableFuture<LocalizedPlayer> future = new CompletableFuture<>();
 
         table.find("uuid", player.getUniqueId()).thenAccept((set) -> {
-            try {
-                if (set.next()) {
+            try (ResultSet result = set) {
+                if (result.next()) {
                     if (cache.get(player.getUniqueId()) != null) {
                         cache.remove(player.getUniqueId());
                     }
 
-                    LocalizedPlayer localized = new LocalizedPlayer(player,new Locale(set.getString("locale"), MultiLangPlugin.getInstance().getConfigManager().getLocales().getOrDefault(set.getString("locale"),"en_US")));
+                    LocalizedPlayer localized = new LocalizedPlayer(player,new Locale(result.getString("locale"), MultiLangPlugin.getInstance().getConfigManager().getLocales().getOrDefault(result.getString("locale"),"en_US")));
                     cache.add(player.getUniqueId(), localized);
                     future.complete(localized);
                     return;

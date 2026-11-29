@@ -30,6 +30,7 @@ import me.lorenzo0111.multilang.api.objects.LocalizedPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.util.HashMap;
 import java.util.Map;
@@ -48,20 +49,19 @@ public class UpdateTask implements Runnable {
                 .getUsersTable()
                 .all()
                 .thenAccept((set) -> {
-                    try {
+                    try (ResultSet result = set) {
                         Map<UUID, LocalizedPlayer> players = new HashMap<>();
 
-                        while (set.next()) {
-                            Player player = Bukkit.getPlayer(UUID.fromString(set.getString("uuid")));
+                        while (result.next()) {
+                            Player player = Bukkit.getPlayer(UUID.fromString(result.getString("uuid")));
 
                             if (player != null) {
-                                players.put(player.getUniqueId(), new LocalizedPlayer(player, new Locale(set.getString("locale"),plugin.getConfigManager().getLocales().get(set.getString("locale")))));
+                                players.put(player.getUniqueId(), new LocalizedPlayer(player, new Locale(result.getString("locale"),plugin.getConfigManager().getLocales().getOrDefault(result.getString("locale"),"en_US"))));
                             }
                         }
 
                         plugin.getPlayerCache().reset();
                         players.forEach(plugin.getPlayerCache()::add);
-                        set.close();
                     } catch (SQLException e) {
                         e.printStackTrace();
                     }

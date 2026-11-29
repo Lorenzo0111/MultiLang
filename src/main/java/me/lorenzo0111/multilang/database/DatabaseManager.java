@@ -25,6 +25,9 @@
 package me.lorenzo0111.multilang.database;
 
 import com.google.gson.Gson;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import me.lorenzo0111.multilang.MultiLangPlugin;
@@ -47,6 +50,7 @@ import java.sql.*;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 
 public final class DatabaseManager {
@@ -124,17 +128,24 @@ public final class DatabaseManager {
     public CompletableFuture<LocalizedPlayer> searchPlayer(Player player) {
         final CompletableFuture<LocalizedPlayer> future = new CompletableFuture<>();
 
-        this.usersTable.find("uuid", player.getUniqueId().toString()).thenAccept((set) -> {
-            try {
-                if (set.next()) {
-                    future.complete(new LocalizedPlayer(player,new Locale(set.getString("locale"), plugin.getConfigManager().getLocales().get(set.getString("locale")))));
-                }
-
-                future.complete(null);
-                set.close();
-            } catch (SQLException e) {
-                e.printStackTrace();
+        this.usersTable.find("uuid", player.getUniqueId().toString()).whenComplete((set, throwable) -> {
+            if (throwable != null) {
+                future.completeExceptionally(throwable);
+                return;
             }
+
+            LocalizedPlayer result = null;
+            try (ResultSet resultSet = set) {
+                if (resultSet.next()) {
+                    String locale = resultSet.getString("locale");
+                    result = new LocalizedPlayer(player, new Locale(locale, plugin.getConfigManager().getLocales().getOrDefault(locale, "en_US")));
+                }
+            } catch (SQLException e) {
+                future.completeExceptionally(e);
+                return;
+            }
+
+            future.complete(result);
         });
 
         return future;
@@ -150,24 +161,28 @@ public final class DatabaseManager {
     }
 
     public void updateCacheTableSync(Map<String, LocalizedString> data) {
+        String clear = Queries.builder().query(Queries.CLEAR).table(cacheTable.getName()).build();
+        String insert = Queries.builder()
+                .query(Queries.INSERT_START)
+                .table(cacheTable.getName())
+                .build() + "`text`, `translations`) VALUES(?,?);";
+
         try {
-            Statement statement = cacheTable.getConnection().createStatement();
-            statement.executeUpdate(Queries.builder().query(Queries.CLEAR).table(cacheTable.getName()).build());
-            statement.close();
+            Connection connection = connectionHandler.getConnection();
 
-            String query = Queries.builder()
-                    .query(Queries.INSERT_START)
-                    .table(cacheTable.getName())
-                    .build() + "`text`, `translations`) VALUES(?,?);";
+            // Pooled connections must be given back, the other ones are shared and must be kept open
+            try (Connection ignored = connectionHandler.isPooled() ? connection : null;
+                 Statement clearStatement = connection.createStatement()) {
+                clearStatement.executeUpdate(clear);
 
-            PreparedStatement preparedStatement = cacheTable.getConnection().prepareStatement(query);
-            for (Map.Entry<String, LocalizedString> entry : data.entrySet()) {
-                preparedStatement.setString(1, entry.getKey());
-                preparedStatement.setString(2, gson.toJson(entry.getValue()));
-                preparedStatement.executeUpdate();
+                try (PreparedStatement insertStatement = connection.prepareStatement(insert)) {
+                    for (Map.Entry<String, LocalizedString> entry : data.entrySet()) {
+                        insertStatement.setString(1, entry.getKey());
+                        insertStatement.setString(2, gson.toJson(entry.getValue()));
+                        insertStatement.executeUpdate();
+                    }
+                }
             }
-
-            preparedStatement.close();
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -179,23 +194,41 @@ public final class DatabaseManager {
         new BukkitRunnable() {
             @Override
             public void run() {
-                try {
-                    ResultSet result = cacheTable.all().join();
-
+                try (ResultSet result = cacheTable.all().join()) {
                     Map<String,LocalizedString> data = new HashMap<>();
                     while (result.next()) {
-                        data.put(result.getString("text"), gson.fromJson(result.getString("translations"), LocalizedString.class));
+                        String text = result.getString("text");
+
+                        try {
+                            data.put(text, parseCache(text, result.getString("translations")));
+                        } catch (RuntimeException e) {
+                            plugin.debug("Ignoring an invalid cache entry for " + text + ": " + e);
+                        }
                     }
 
-                    result.close();
                     future.complete(data);
-                } catch (SQLException e) {
+                } catch (Exception e) {
                     future.completeExceptionally(e);
                 }
             }
         }.runTaskAsynchronously(plugin);
 
         return future;
+    }
+
+    // Locales are saved by name, so Gson is not able to read them back
+    private @NotNull LocalizedString parseCache(@NotNull String text, @NotNull String json) {
+        Map<Locale, String> translations = new ConcurrentHashMap<>();
+        JsonObject locales = new JsonParser().parse(json).getAsJsonObject().getAsJsonObject("locales");
+
+        for (Map.Entry<String, JsonElement> entry : locales.entrySet()) {
+            String locale = plugin.getConfigManager().getLocales().get(entry.getKey());
+            if (locale == null) continue; // The language has been removed from the config
+
+            translations.put(new Locale(entry.getKey(), locale), entry.getValue().getAsString());
+        }
+
+        return new LocalizedString("temp", text, translations);
     }
 
     @Nullable

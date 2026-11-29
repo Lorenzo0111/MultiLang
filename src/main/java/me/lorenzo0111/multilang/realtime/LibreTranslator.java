@@ -25,7 +25,7 @@ public class LibreTranslator extends HttpTranslator {
     @Override
     protected @Nullable String request(@NotNull String text, @NotNull String language) throws Exception {
         if (endpoint == null) {
-            throw new TranslatorException("invalid url set in real-time.libretranslate.url");
+            throw new TranslatorException("invalid url set in real-time.provider.url");
         }
 
         JsonObject body = new JsonObject();
