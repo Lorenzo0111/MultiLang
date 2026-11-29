@@ -37,7 +37,9 @@ import me.lorenzo0111.multilang.handlers.ConfigManager;
 import me.lorenzo0111.multilang.hooks.Hook;
 import me.lorenzo0111.multilang.listeners.JoinListener;
 import me.lorenzo0111.multilang.protocol.PacketHandler;
-import me.lorenzo0111.multilang.realtime.GoogleTranslator;
+import me.lorenzo0111.multilang.realtime.AzureTranslator;
+import me.lorenzo0111.multilang.realtime.DeepLTranslator;
+import me.lorenzo0111.multilang.realtime.LibreTranslator;
 import me.lorenzo0111.multilang.realtime.TranslatorConfig;
 import me.lorenzo0111.multilang.storage.StorageManager;
 import me.lorenzo0111.multilang.tasks.UpdateTask;
@@ -328,10 +330,6 @@ public final class MultiLangPlugin extends JavaPlugin {
             needsSave = true;
         }
 
-        if (!this.getConfig().getString("realtime.api", "realtime").equalsIgnoreCase("realtime")) {
-            this.getLogger().severe("RealTime google and bing api has been deprecated. Please retrieve a new api key at https://multilang.lorenzo0111.me");
-        }
-
         if (needsSave) {
             this.saveConfig();
         }
@@ -370,18 +368,32 @@ public final class MultiLangPlugin extends JavaPlugin {
             translators.saveCache(databaseManager);
         }
 
+        String apiKey = this.getConfig().getString("real-time.provider.api-key", "");
+
         translators = new TranslatorConfig();
         translators.canRegister(true);
-        translators.registerTranslator("google", new GoogleTranslator());
-        translators.setInUse("google");
-        translators.setEnabled(this.getConfig().getBoolean("real-time.enabled"));
-        translators.setUseCache(this.getConfig().getBoolean("real-time.cache"));
-        translators.setPatterns(this.getConfig().getStringList("real-time.ignore"));
-        translators.setTranslateServer(this.getConfig().getBoolean("real-time.server-messages"));
-        if (!translators.testConnection()) {
-            this.getLogger().severe("RealTime API is not working. Please check your api url.");
-            this.getLogger().severe("Disabling real-time translation.");
-            translators.setEnabled(false);
+        translators.registerTranslator("deepl", new DeepLTranslator(apiKey));
+        translators.registerTranslator("libretranslate", new LibreTranslator(
+                this.getConfig().getString("real-time.provider.url", "http://localhost:5000"),
+                apiKey));
+        translators.registerTranslator("azure", new AzureTranslator(
+                apiKey,
+                this.getConfig().getString("real-time.provider.region", "")));
+
+        String provider = this.getConfig().getString("real-time.provider.id");
+        if (provider == null || provider.trim().isEmpty() && this.getConfig().getBoolean("real-time.enabled")) {
+            this.getLogger().warning("No real-time.provider.id set, disabling realtime.");
+        } else {
+            translators.setInUse(provider.trim());
+            translators.setEnabled(this.getConfig().getBoolean("real-time.enabled"));
+            translators.setUseCache(this.getConfig().getBoolean("real-time.cache"));
+            translators.setPatterns(this.getConfig().getStringList("real-time.ignore"));
+            translators.setTranslateServer(this.getConfig().getBoolean("real-time.server-messages"));
+            if (!translators.testConnection()) {
+                this.getLogger().severe("RealTime translation provider '" + provider + "' is not working. Please check its settings in the real-time section of config.yml.");
+                this.getLogger().severe("Disabling real-time translation.");
+                translators.setEnabled(false);
+            }
         }
     }
 

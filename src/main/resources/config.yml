@@ -27,10 +27,19 @@ languages:
   italiano: "it_it"
 
 # RealTime is a feature that allows you to automatically translate chat message to the player language
-# Please note that this feature will send messages to Google Translate API to get the translations
-# Refer to their privacy policy for more information: https://policies.google.com/privacy
+# Please note that this feature sends messages to the selected translation provider
+# Refer to the provider privacy policy for more information
 real-time:
   enabled: false # Set to true to enable the feature
+  provider:
+    # Translation provider to use:
+    # - deepl: DeepL API, best quality. The free plan includes 500,000 characters per month: https://www.deepl.com/pro-api
+    # - libretranslate: open source, can be self-hosted for free: https://github.com/LibreTranslate/LibreTranslate
+    # - azure: Azure AI Translator. The free tier includes 2,000,000 characters per month: https://azure.microsoft.com/products/ai-services/ai-translator
+    id: "deepl"
+    api-key: "" # Required for DeepL, LibreTranslate, Azure
+    url: "http://localhost:5000" # Url of your LibreTranslate instance if "libretranslate" is used
+    region: "" # Region of your Translator resource (e.g. "westeurope"). Leave empty for global resources. Only used for Azure
   cache: true # Cache the translated messages in the database for faster translations
   server-messages: false # Set to true if it should edit plugin messages
   ignore: # List of regex to not translate

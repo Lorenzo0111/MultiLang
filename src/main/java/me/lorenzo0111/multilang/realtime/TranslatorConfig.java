@@ -46,7 +46,7 @@ public class TranslatorConfig {
             throw new ApiException("Translator with id " + inUse + " does not exist: " + translators.keySet());
         }
 
-        this.inUse = inUse;
+        this.inUse = inUse.toLowerCase();
     }
 
     public boolean isUseCache() {
